@@ -101,6 +101,229 @@ struct TripleFloatFast {
     explicit XPMATH_INLINE_FUNCTION operator TripleFloat() const { return TripleFloat(f0, f1, f2); }
 };
 
+// P3.5[tf] fast complex divide (variant L).  tf_cross_fast is a*b - c*d for
+// the DIRECT branch: the strict word-pair grid and tail, with the terms summed level by level by a fixed two_sum chain,
+// in place of the strict expansion.  Same non-finite guard as strict
+// (KI-19/27/28).  tf_cdiv_fast_impl is the strict operator/ body, copied
+// unchanged except for the cross call; only the direct branch differs.
+namespace detail {
+XPMATH_NOINLINE_FUNCTION TripleFloat tf_cross_fast(TripleFloat a, TripleFloat b,
+                                              TripleFloat c, TripleFloat d) {
+    const float ga = a.f0 * b.f0, gc = c.f0 * d.f0;
+    if (!detail::isfinite(ga) || !detail::isfinite(gc))
+        return subtract(multiply(a, b), multiply(c, d));   // KI-19/27/28 path
+    float ep00, eq00;
+    const float p00 = tf_two_prod(a.f0, b.f0, ep00);
+    const float q00 = tf_two_prod(c.f0, d.f0, eq00);
+    float ep01, eq01;
+    const float p01 = tf_two_prod(a.f0, b.f1, ep01);
+    const float q01 = tf_two_prod(c.f0, d.f1, eq01);
+    float ep02, eq02;
+    const float p02 = tf_two_prod(a.f0, b.f2, ep02);
+    const float q02 = tf_two_prod(c.f0, d.f2, eq02);
+    float ep10, eq10;
+    const float p10 = tf_two_prod(a.f1, b.f0, ep10);
+    const float q10 = tf_two_prod(c.f1, d.f0, eq10);
+    float ep11, eq11;
+    const float p11 = tf_two_prod(a.f1, b.f1, ep11);
+    const float q11 = tf_two_prod(c.f1, d.f1, eq11);
+    const float p12 = detail::eft_mul(a.f1, b.f2);
+    const float q12 = detail::eft_mul(c.f1, d.f2);
+    float ep20, eq20;
+    const float p20 = tf_two_prod(a.f2, b.f0, ep20);
+    const float q20 = tf_two_prod(c.f2, d.f0, eq20);
+    const float p21 = detail::eft_mul(a.f2, b.f1);
+    const float q21 = detail::eft_mul(c.f2, d.f1);
+    float r0_0;
+    const float h0_0 = tf_two_sum(p00, -q00, r0_0);
+    float r1_0;
+    const float h1_0 = tf_two_sum(ep00, -eq00, r1_0);
+    float r1_1;
+    const float h1_1 = tf_two_sum(h1_0, p01, r1_1);
+    float r1_2;
+    const float h1_2 = tf_two_sum(h1_1, -q01, r1_2);
+    float r1_3;
+    const float h1_3 = tf_two_sum(h1_2, p10, r1_3);
+    float r1_4;
+    const float h1_4 = tf_two_sum(h1_3, -q10, r1_4);
+    float r1_5;
+    const float h1_5 = tf_two_sum(h1_4, r0_0, r1_5);
+    float r2_0;
+    const float h2_0 = tf_two_sum(ep01, -eq01, r2_0);
+    float r2_1;
+    const float h2_1 = tf_two_sum(h2_0, p02, r2_1);
+    float r2_2;
+    const float h2_2 = tf_two_sum(h2_1, -q02, r2_2);
+    float r2_3;
+    const float h2_3 = tf_two_sum(h2_2, ep10, r2_3);
+    float r2_4;
+    const float h2_4 = tf_two_sum(h2_3, -eq10, r2_4);
+    float r2_5;
+    const float h2_5 = tf_two_sum(h2_4, p11, r2_5);
+    float r2_6;
+    const float h2_6 = tf_two_sum(h2_5, -q11, r2_6);
+    float r2_7;
+    const float h2_7 = tf_two_sum(h2_6, p20, r2_7);
+    float r2_8;
+    const float h2_8 = tf_two_sum(h2_7, -q20, r2_8);
+    float r2_9;
+    const float h2_9 = tf_two_sum(h2_8, r1_0, r2_9);
+    float r2_10;
+    const float h2_10 = tf_two_sum(h2_9, r1_1, r2_10);
+    float r2_11;
+    const float h2_11 = tf_two_sum(h2_10, r1_2, r2_11);
+    float r2_12;
+    const float h2_12 = tf_two_sum(h2_11, r1_3, r2_12);
+    float r2_13;
+    const float h2_13 = tf_two_sum(h2_12, r1_4, r2_13);
+    float r2_14;
+    const float h2_14 = tf_two_sum(h2_13, r1_5, r2_14);
+    const float h3_0 = detail::eft_add(ep02, -eq02);
+    const float h3_1 = detail::eft_add(h3_0, ep11);
+    const float h3_2 = detail::eft_add(h3_1, -eq11);
+    const float h3_3 = detail::eft_add(h3_2, p12);
+    const float h3_4 = detail::eft_add(h3_3, -q12);
+    const float h3_5 = detail::eft_add(h3_4, ep20);
+    const float h3_6 = detail::eft_add(h3_5, -eq20);
+    const float h3_7 = detail::eft_add(h3_6, p21);
+    const float h3_8 = detail::eft_add(h3_7, -q21);
+    const float h3_9 = detail::eft_add(h3_8, r2_0);
+    const float h3_10 = detail::eft_add(h3_9, r2_1);
+    const float h3_11 = detail::eft_add(h3_10, r2_2);
+    const float h3_12 = detail::eft_add(h3_11, r2_3);
+    const float h3_13 = detail::eft_add(h3_12, r2_4);
+    const float h3_14 = detail::eft_add(h3_13, r2_5);
+    const float h3_15 = detail::eft_add(h3_14, r2_6);
+    const float h3_16 = detail::eft_add(h3_15, r2_7);
+    const float h3_17 = detail::eft_add(h3_16, r2_8);
+    const float h3_18 = detail::eft_add(h3_17, r2_9);
+    const float h3_19 = detail::eft_add(h3_18, r2_10);
+    const float h3_20 = detail::eft_add(h3_19, r2_11);
+    const float h3_21 = detail::eft_add(h3_20, r2_12);
+    const float h3_22 = detail::eft_add(h3_21, r2_13);
+    const float h3_23 = detail::eft_add(h3_22, r2_14);
+    float e[6] = {h0_0, h1_5, h2_14, h3_23, 0.0f, 0.0f};
+    float s = e[5];
+    for (int i = 4; i >= 0; --i) {
+        float er;
+        s = tf_two_sum(e[i], s, er);
+        e[i + 1] = er;
+    }
+    e[0] = s;
+    e[3] = detail::eft_add(detail::eft_add(e[5], e[4]), e[3]);
+    renorm_3(e[0], e[1], e[2], e[3]);
+    return TripleFloat(e[0], e[1], e[2]);
+}
+
+XPMATH_NOINLINE_FUNCTION TripleFloatComplex tf_div_scaled_fast(TripleFloatComplex a, TripleFloatComplex b, float ma, float mbb) {
+
+    float sa = 1.0f, sb = 1.0f, pa = ma, pb = mbb;
+    // Lift whichever operand is smaller, so neither overflows.
+    for (int k = 0; k < 8; ++k) {
+        if ((pa * pb) * 0x1p-48f >= 1.17549435e-38f * 4.0f) break;
+        if (pa < pb) { sa *= 0x1p24f; pa *= 0x1p24f; }
+        else         { sb *= 0x1p24f; pb *= 0x1p24f; }
+    }
+    const TripleFloat ar2 = detail::tf_pow2_scale(a.re, sa), ai2 = detail::tf_pow2_scale(a.im, sa);
+    const TripleFloat br2 = detail::tf_pow2_scale(b.re, sb), bi2 = detail::tf_pow2_scale(b.im, sb);
+    const TripleFloat den2 = add(multiply(br2, br2), multiply(bi2, bi2));
+    const TripleFloat inv2 = divide(TripleFloat(1.0f), den2);
+    const TripleFloat q_re = multiply(detail::tf_cross_fast(ar2, br2, negate(ai2), bi2), inv2);
+    const TripleFloat q_im = multiply(detail::tf_cross_fast(ai2, br2, ar2, bi2), inv2);
+    // result carries the factor sa/sb; undo it exactly.
+    const float un = sb / sa;
+    return TripleFloatComplex(detail::tf_pow2_scale(q_re, un), detail::tf_pow2_scale(q_im, un));
+}
+
+XPMATH_NOINLINE_FUNCTION TripleFloatComplex tf_div_direct_fast(TripleFloatComplex a, TripleFloatComplex b) {
+
+    TripleFloat denom = add(multiply(b.re, b.re), multiply(b.im, b.im));
+    TripleFloat inv   = divide(TripleFloat(1.0f), denom);
+    // KI-36: both numerators are 2x2 determinants and both can cancel.
+    return TripleFloatComplex(
+        multiply(detail::tf_cross_fast(a.re, b.re, negate(a.im), b.im), inv),
+        multiply(detail::tf_cross_fast(a.im, b.re, a.re, b.im), inv));
+}
+
+XPMATH_INLINE_FUNCTION TripleFloatComplex tf_cdiv_fast_impl(TripleFloatComplex a, TripleFloatComplex b) {
+    const TripleFloat& re = a.re;
+    const TripleFloat& im = a.im;
+    // (a+bi)/(c+di) = [(ac+bd) + (bc-ad)i] / (c²+d²)  (qf_complex.hpp:133-142)
+    if (b.re.f0 == 0.0f && b.im.f0 == 0.0f) {
+        XPMATH_PRINTF("TFCOMPLEX: division by zero\n");
+        return TripleFloatComplex();
+    }
+    // KI-8.  The |denominator|^2 formulation squares b's components, so it
+    // overflows and underflows for denominators whose quotient is perfectly
+    // representable -- the same exposure as the unscaled hypot.  Past the
+    // gate, use Smith's algorithm (1962), which divides through by the
+    // larger component first so no intermediate exceeds the operands.
+    // Inside the gate the original expression is kept bit-for-bit: Smith
+    // costs two divides instead of one reciprocal and is slightly less
+    // accurate, and there is nothing to win where the direct form works.
+    {
+        float mre = detail::fabs(b.re.f0);
+        float mim = detail::fabs(b.im.f0);
+        float mb  = (mre > mim) ? mre : mim;
+        // KI-8 REOPENED: low edge widened from 1.0e-18f to the derived
+        // word-underflow limit kTFSqLo -- the denominator's square shed low
+        // words well above it, not just below 1.0e-18f.  Smith's algorithm forms
+        // no square at all, so it is correct across the whole widened band.
+        if (!(mb <= detail::kTFSqHi && mb >= detail::kTFSqLo)) {
+            if (mre >= mim) return TripleFloatComplex::div_smith_re(a, b);
+            else            return TripleFloatComplex::div_smith_im(a, b);
+        }
+    }
+    // KI-41.  THE NUMERATOR PRODUCT CAN GO SUBNORMAL, INDEPENDENTLY OF
+    // ANYTHING THE TEST ABOVE SEES.
+    //
+    // The band test asks whether the DENOMINATOR's square is formable. The
+    // direct form also builds the numerator products a*b, and an expansion
+    // of 3 words spaces them 2^-24 apart, so the lowest word of a*b sits at
+    //
+    //     |a| * |b| * 2^-48
+    //
+    // Below FLT_MIN that word is subnormal and holds a couple of bits
+    // instead of 24, so the product quietly loses the bottom of the
+    // expansion. MORE WORDS IS WORSE HERE: at grid point 1526 QF scored
+    // 2.07e6 ulps while TF -- one word FEWER, its lowest word only 2^-48
+    // down -- scored 0.0275, on identical operands. A |b|-only test cannot
+    // express that, since |b| is the same for every backend.
+    //
+    // THE FIX IS SCALING, NOT A DIFFERENT ALGORITHM. a/b is invariant under
+    // scaling BOTH operands by the same power of two, and a power-of-two
+    // scale of an expansion is exact -- every word's exponent shifts and no
+    // bit moves. So lift the operands until the product's low word is
+    // normal again, run the unchanged direct path, and shift the result
+    // back.
+    //
+    // Smith's algorithm was tried first and rejected on measurement: it
+    // fixes the defects but is intrinsically slightly less accurate, and it
+    // cost 13 regressions elsewhere in complex div (QF point 746
+    // 452 -> 1.08e4 ulps). Scaling fixes the same points AND leaves those
+    // 13 alone or better -- point 746 unchanged at 452, point 1538
+    // 5.48 -> 2.44.
+    //
+    //   pt1526   direct 2.07e6   smith 0.227     scaled 1.009
+    //   pt765    direct 9.26e20  smith 9.32e12   scaled 2.21e4
+    //   pt746    direct 452      smith 1.08e4    scaled 452
+    {
+        const float ma = detail::fabs(re.f0) > detail::fabs(im.f0)
+                         ? detail::fabs(re.f0) : detail::fabs(im.f0);
+        const float mbb = detail::fabs(b.re.f0) > detail::fabs(b.im.f0)
+                          ? detail::fabs(b.re.f0) : detail::fabs(b.im.f0);
+        // 1.17549435e-38f is FLT_MIN, spelled out rather than <cfloat> to
+        // keep the header freestanding (qf_math.hpp:1157 does the same).
+        // The 4x margin keeps the lifted word clear of the boundary itself.
+        if (ma != 0.0f && mbb != 0.0f &&
+            (ma * mbb) * 0x1p-48f < 1.17549435e-38f * 4.0f) {
+            return detail::tf_div_scaled_fast(a, b, ma, mbb);
+        }
+    }
+    return detail::tf_div_direct_fast(a, b);
+}
+} // namespace detail
+
 struct TripleFloatComplexFast {
     TripleFloatFast re;
     TripleFloatFast im;
@@ -121,7 +344,7 @@ struct TripleFloatComplexFast {
     XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator+(TripleFloatComplexFast b) const { return TripleFloatComplexFast(add(re, b.re), add(im, b.im)); }
     XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator-(TripleFloatComplexFast b) const { return TripleFloatComplexFast(subtract(re, b.re), subtract(im, b.im)); }
     XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator*(TripleFloatComplexFast b) const { return to_fast(to_strict(*this) * to_strict(b)); }
-    XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator/(TripleFloatComplexFast b) const { return to_fast(to_strict(*this) / to_strict(b)); }
+    XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator/(TripleFloatComplexFast b) const { return to_fast(detail::tf_cdiv_fast_impl(to_strict(*this), to_strict(b))); }
     XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator-() const { return TripleFloatComplexFast(negate(re), negate(im)); }
 
     XPMATH_INLINE_FUNCTION TripleFloatComplexFast& operator+=(TripleFloatComplexFast b) { *this = *this + b; return *this; }
@@ -497,7 +720,7 @@ XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator-(TripleFloatFast r, Tripl
 XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator*(TripleFloatComplexFast z, TripleFloatFast r) { return to_fast(to_strict(z) * to_strict(r)); }
 XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator*(TripleFloatFast r, TripleFloatComplexFast z) { return to_fast(to_strict(r) * to_strict(z)); }
 XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator/(TripleFloatComplexFast z, TripleFloatFast r) { return to_fast(to_strict(z) / to_strict(r)); }
-XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator/(TripleFloatFast r, TripleFloatComplexFast z) { return to_fast(to_strict(r) / to_strict(z)); }
+XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator/(TripleFloatFast r, TripleFloatComplexFast z) { return to_fast(detail::tf_cdiv_fast_impl(TripleFloatComplex(to_strict(r)), to_strict(z))); }
 XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator+(TripleFloatComplexFast z, float b) { return to_fast(to_strict(z) + b); }
 XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator+(float b, TripleFloatComplexFast z) { return to_fast(b + to_strict(z)); }
 XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator-(TripleFloatComplexFast z, float b) { return to_fast(to_strict(z) - b); }
@@ -505,7 +728,7 @@ XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator-(float b, TripleFloatComp
 XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator*(TripleFloatComplexFast z, float b) { return to_fast(to_strict(z) * b); }
 XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator*(float b, TripleFloatComplexFast z) { return to_fast(b * to_strict(z)); }
 XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator/(TripleFloatComplexFast z, float b) { return to_fast(to_strict(z) / b); }
-XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator/(float b, TripleFloatComplexFast z) { return to_fast(b / to_strict(z)); }
+XPMATH_INLINE_FUNCTION TripleFloatComplexFast operator/(float b, TripleFloatComplexFast z) { return to_fast(detail::tf_cdiv_fast_impl(TripleFloatComplex(TripleFloat(b)), to_strict(z))); }
 XPMATH_INLINE_FUNCTION TripleFloatFast abs(TripleFloatComplexFast z) { return to_fast(abs(to_strict(z))); }
 XPMATH_INLINE_FUNCTION TripleFloatFast norm(TripleFloatComplexFast z) { return to_fast(norm(to_strict(z))); }
 XPMATH_INLINE_FUNCTION TripleFloatFast arg(TripleFloatComplexFast z) { return to_fast(arg(to_strict(z))); }
