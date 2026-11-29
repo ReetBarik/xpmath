@@ -108,6 +108,316 @@ struct alignas(16) QuadFloatFast {
     explicit XPMATH_INLINE_FUNCTION operator QuadFloat() const { return QuadFloat(f0, f1, f2, f3); }
 };
 
+// P3.5[qf] fast complex divide (variant L).  qf_cross_fast is a*b - c*d for
+// the DIRECT branch: the strict word-pair grid and tail, with the terms summed level by level by a fixed two_sum chain,
+// in place of the strict expansion.  Same non-finite guard as strict
+// (KI-19/27/28).  qf_cdiv_fast_impl is the strict operator/ body, copied
+// unchanged except for the cross call; only the direct branch differs.
+namespace detail {
+XPMATH_NOINLINE_FUNCTION QuadFloat qf_cross_fast(QuadFloat a, QuadFloat b,
+                                              QuadFloat c, QuadFloat d) {
+    const float ga = a.f0 * b.f0, gc = c.f0 * d.f0;
+    if (!detail::isfinite(ga) || !detail::isfinite(gc))
+        return subtract(multiply(a, b), multiply(c, d));   // KI-19/27/28 path
+    float ep00, eq00;
+    const float p00 = qf_two_prod(a.f0, b.f0, ep00);
+    const float q00 = qf_two_prod(c.f0, d.f0, eq00);
+    float ep01, eq01;
+    const float p01 = qf_two_prod(a.f0, b.f1, ep01);
+    const float q01 = qf_two_prod(c.f0, d.f1, eq01);
+    float ep02, eq02;
+    const float p02 = qf_two_prod(a.f0, b.f2, ep02);
+    const float q02 = qf_two_prod(c.f0, d.f2, eq02);
+    float ep03, eq03;
+    const float p03 = qf_two_prod(a.f0, b.f3, ep03);
+    const float q03 = qf_two_prod(c.f0, d.f3, eq03);
+    float ep10, eq10;
+    const float p10 = qf_two_prod(a.f1, b.f0, ep10);
+    const float q10 = qf_two_prod(c.f1, d.f0, eq10);
+    float ep11, eq11;
+    const float p11 = qf_two_prod(a.f1, b.f1, ep11);
+    const float q11 = qf_two_prod(c.f1, d.f1, eq11);
+    float ep12, eq12;
+    const float p12 = qf_two_prod(a.f1, b.f2, ep12);
+    const float q12 = qf_two_prod(c.f1, d.f2, eq12);
+    const float p13 = detail::eft_mul(a.f1, b.f3);
+    const float q13 = detail::eft_mul(c.f1, d.f3);
+    float ep20, eq20;
+    const float p20 = qf_two_prod(a.f2, b.f0, ep20);
+    const float q20 = qf_two_prod(c.f2, d.f0, eq20);
+    float ep21, eq21;
+    const float p21 = qf_two_prod(a.f2, b.f1, ep21);
+    const float q21 = qf_two_prod(c.f2, d.f1, eq21);
+    const float p22 = detail::eft_mul(a.f2, b.f2);
+    const float q22 = detail::eft_mul(c.f2, d.f2);
+    float ep30, eq30;
+    const float p30 = qf_two_prod(a.f3, b.f0, ep30);
+    const float q30 = qf_two_prod(c.f3, d.f0, eq30);
+    const float p31 = detail::eft_mul(a.f3, b.f1);
+    const float q31 = detail::eft_mul(c.f3, d.f1);
+    float r0_0;
+    const float h0_0 = qf_two_sum(p00, -q00, r0_0);
+    float r1_0;
+    const float h1_0 = qf_two_sum(ep00, -eq00, r1_0);
+    float r1_1;
+    const float h1_1 = qf_two_sum(h1_0, p01, r1_1);
+    float r1_2;
+    const float h1_2 = qf_two_sum(h1_1, -q01, r1_2);
+    float r1_3;
+    const float h1_3 = qf_two_sum(h1_2, p10, r1_3);
+    float r1_4;
+    const float h1_4 = qf_two_sum(h1_3, -q10, r1_4);
+    float r1_5;
+    const float h1_5 = qf_two_sum(h1_4, r0_0, r1_5);
+    float r2_0;
+    const float h2_0 = qf_two_sum(ep01, -eq01, r2_0);
+    float r2_1;
+    const float h2_1 = qf_two_sum(h2_0, p02, r2_1);
+    float r2_2;
+    const float h2_2 = qf_two_sum(h2_1, -q02, r2_2);
+    float r2_3;
+    const float h2_3 = qf_two_sum(h2_2, ep10, r2_3);
+    float r2_4;
+    const float h2_4 = qf_two_sum(h2_3, -eq10, r2_4);
+    float r2_5;
+    const float h2_5 = qf_two_sum(h2_4, p11, r2_5);
+    float r2_6;
+    const float h2_6 = qf_two_sum(h2_5, -q11, r2_6);
+    float r2_7;
+    const float h2_7 = qf_two_sum(h2_6, p20, r2_7);
+    float r2_8;
+    const float h2_8 = qf_two_sum(h2_7, -q20, r2_8);
+    float r2_9;
+    const float h2_9 = qf_two_sum(h2_8, r1_0, r2_9);
+    float r2_10;
+    const float h2_10 = qf_two_sum(h2_9, r1_1, r2_10);
+    float r2_11;
+    const float h2_11 = qf_two_sum(h2_10, r1_2, r2_11);
+    float r2_12;
+    const float h2_12 = qf_two_sum(h2_11, r1_3, r2_12);
+    float r2_13;
+    const float h2_13 = qf_two_sum(h2_12, r1_4, r2_13);
+    float r2_14;
+    const float h2_14 = qf_two_sum(h2_13, r1_5, r2_14);
+    float r3_0;
+    const float h3_0 = qf_two_sum(ep02, -eq02, r3_0);
+    float r3_1;
+    const float h3_1 = qf_two_sum(h3_0, p03, r3_1);
+    float r3_2;
+    const float h3_2 = qf_two_sum(h3_1, -q03, r3_2);
+    float r3_3;
+    const float h3_3 = qf_two_sum(h3_2, ep11, r3_3);
+    float r3_4;
+    const float h3_4 = qf_two_sum(h3_3, -eq11, r3_4);
+    float r3_5;
+    const float h3_5 = qf_two_sum(h3_4, p12, r3_5);
+    float r3_6;
+    const float h3_6 = qf_two_sum(h3_5, -q12, r3_6);
+    float r3_7;
+    const float h3_7 = qf_two_sum(h3_6, ep20, r3_7);
+    float r3_8;
+    const float h3_8 = qf_two_sum(h3_7, -eq20, r3_8);
+    float r3_9;
+    const float h3_9 = qf_two_sum(h3_8, p21, r3_9);
+    float r3_10;
+    const float h3_10 = qf_two_sum(h3_9, -q21, r3_10);
+    float r3_11;
+    const float h3_11 = qf_two_sum(h3_10, p30, r3_11);
+    float r3_12;
+    const float h3_12 = qf_two_sum(h3_11, -q30, r3_12);
+    float r3_13;
+    const float h3_13 = qf_two_sum(h3_12, r2_0, r3_13);
+    float r3_14;
+    const float h3_14 = qf_two_sum(h3_13, r2_1, r3_14);
+    float r3_15;
+    const float h3_15 = qf_two_sum(h3_14, r2_2, r3_15);
+    float r3_16;
+    const float h3_16 = qf_two_sum(h3_15, r2_3, r3_16);
+    float r3_17;
+    const float h3_17 = qf_two_sum(h3_16, r2_4, r3_17);
+    float r3_18;
+    const float h3_18 = qf_two_sum(h3_17, r2_5, r3_18);
+    float r3_19;
+    const float h3_19 = qf_two_sum(h3_18, r2_6, r3_19);
+    float r3_20;
+    const float h3_20 = qf_two_sum(h3_19, r2_7, r3_20);
+    float r3_21;
+    const float h3_21 = qf_two_sum(h3_20, r2_8, r3_21);
+    float r3_22;
+    const float h3_22 = qf_two_sum(h3_21, r2_9, r3_22);
+    float r3_23;
+    const float h3_23 = qf_two_sum(h3_22, r2_10, r3_23);
+    float r3_24;
+    const float h3_24 = qf_two_sum(h3_23, r2_11, r3_24);
+    float r3_25;
+    const float h3_25 = qf_two_sum(h3_24, r2_12, r3_25);
+    float r3_26;
+    const float h3_26 = qf_two_sum(h3_25, r2_13, r3_26);
+    float r3_27;
+    const float h3_27 = qf_two_sum(h3_26, r2_14, r3_27);
+    const float h4_0 = detail::eft_add(ep03, -eq03);
+    const float h4_1 = detail::eft_add(h4_0, ep12);
+    const float h4_2 = detail::eft_add(h4_1, -eq12);
+    const float h4_3 = detail::eft_add(h4_2, p13);
+    const float h4_4 = detail::eft_add(h4_3, -q13);
+    const float h4_5 = detail::eft_add(h4_4, ep21);
+    const float h4_6 = detail::eft_add(h4_5, -eq21);
+    const float h4_7 = detail::eft_add(h4_6, p22);
+    const float h4_8 = detail::eft_add(h4_7, -q22);
+    const float h4_9 = detail::eft_add(h4_8, ep30);
+    const float h4_10 = detail::eft_add(h4_9, -eq30);
+    const float h4_11 = detail::eft_add(h4_10, p31);
+    const float h4_12 = detail::eft_add(h4_11, -q31);
+    const float h4_13 = detail::eft_add(h4_12, r3_0);
+    const float h4_14 = detail::eft_add(h4_13, r3_1);
+    const float h4_15 = detail::eft_add(h4_14, r3_2);
+    const float h4_16 = detail::eft_add(h4_15, r3_3);
+    const float h4_17 = detail::eft_add(h4_16, r3_4);
+    const float h4_18 = detail::eft_add(h4_17, r3_5);
+    const float h4_19 = detail::eft_add(h4_18, r3_6);
+    const float h4_20 = detail::eft_add(h4_19, r3_7);
+    const float h4_21 = detail::eft_add(h4_20, r3_8);
+    const float h4_22 = detail::eft_add(h4_21, r3_9);
+    const float h4_23 = detail::eft_add(h4_22, r3_10);
+    const float h4_24 = detail::eft_add(h4_23, r3_11);
+    const float h4_25 = detail::eft_add(h4_24, r3_12);
+    const float h4_26 = detail::eft_add(h4_25, r3_13);
+    const float h4_27 = detail::eft_add(h4_26, r3_14);
+    const float h4_28 = detail::eft_add(h4_27, r3_15);
+    const float h4_29 = detail::eft_add(h4_28, r3_16);
+    const float h4_30 = detail::eft_add(h4_29, r3_17);
+    const float h4_31 = detail::eft_add(h4_30, r3_18);
+    const float h4_32 = detail::eft_add(h4_31, r3_19);
+    const float h4_33 = detail::eft_add(h4_32, r3_20);
+    const float h4_34 = detail::eft_add(h4_33, r3_21);
+    const float h4_35 = detail::eft_add(h4_34, r3_22);
+    const float h4_36 = detail::eft_add(h4_35, r3_23);
+    const float h4_37 = detail::eft_add(h4_36, r3_24);
+    const float h4_38 = detail::eft_add(h4_37, r3_25);
+    const float h4_39 = detail::eft_add(h4_38, r3_26);
+    const float h4_40 = detail::eft_add(h4_39, r3_27);
+    float e[7] = {h0_0, h1_5, h2_14, h3_27, h4_40, 0.0f, 0.0f};
+    float s = e[6];
+    for (int i = 5; i >= 0; --i) {
+        float er;
+        s = qf_two_sum(e[i], s, er);
+        e[i + 1] = er;
+    }
+    e[0] = s;
+    e[4] = detail::eft_add(detail::eft_add(e[6], e[5]), e[4]);
+    renorm_4(e[0], e[1], e[2], e[3], e[4]);
+    return QuadFloat(e[0], e[1], e[2], e[3]);
+}
+
+XPMATH_NOINLINE_FUNCTION QuadFloatComplex qf_div_scaled_fast(QuadFloatComplex a, QuadFloatComplex b, float ma, float mbb) {
+
+    float sa = 1.0f, sb = 1.0f, pa = ma, pb = mbb;
+    // Lift whichever operand is smaller, so neither overflows.
+    for (int k = 0; k < 8; ++k) {
+        if ((pa * pb) * 0x1p-72f >= 1.17549435e-38f * 4.0f) break;
+        if (pa < pb) { sa *= 0x1p24f; pa *= 0x1p24f; }
+        else         { sb *= 0x1p24f; pb *= 0x1p24f; }
+    }
+    const QuadFloat ar2 = detail::qf_pow2_scale(a.re, sa), ai2 = detail::qf_pow2_scale(a.im, sa);
+    const QuadFloat br2 = detail::qf_pow2_scale(b.re, sb), bi2 = detail::qf_pow2_scale(b.im, sb);
+    const QuadFloat den2 = add(multiply(br2, br2), multiply(bi2, bi2));
+    const QuadFloat inv2 = divide(QuadFloat(1.0f), den2);
+    const QuadFloat q_re = multiply(detail::qf_cross_fast(ar2, br2, negate(ai2), bi2), inv2);
+    const QuadFloat q_im = multiply(detail::qf_cross_fast(ai2, br2, ar2, bi2), inv2);
+    // result carries the factor sa/sb; undo it exactly.
+    const float un = sb / sa;
+    return QuadFloatComplex(detail::qf_pow2_scale(q_re, un), detail::qf_pow2_scale(q_im, un));
+}
+
+XPMATH_NOINLINE_FUNCTION QuadFloatComplex qf_div_direct_fast(QuadFloatComplex a, QuadFloatComplex b) {
+
+    QuadFloat denom = add(multiply(b.re, b.re), multiply(b.im, b.im));
+    QuadFloat inv   = divide(QuadFloat(1.0f), denom);
+    // KI-36: both numerators are 2x2 determinants and both can cancel.
+    return QuadFloatComplex(
+        multiply(detail::qf_cross_fast(a.re, b.re, negate(a.im), b.im), inv),
+        multiply(detail::qf_cross_fast(a.im, b.re, a.re, b.im), inv));
+}
+
+XPMATH_INLINE_FUNCTION QuadFloatComplex qf_cdiv_fast_impl(QuadFloatComplex a, QuadFloatComplex b) {
+    const QuadFloat& re = a.re;
+    const QuadFloat& im = a.im;
+    // (a+bi)/(c+di) = [(ac+bd) + (bc-ad)i] / (c²+d²)  (ff_complex.hpp:71-80)
+    if (b.re.f0 == 0.0f && b.im.f0 == 0.0f) {
+        XPMATH_PRINTF("QFCOMPLEX: division by zero\n");
+        return QuadFloatComplex();
+    }
+    // KI-8.  The |denominator|^2 formulation squares b's components, so it
+    // overflows and underflows for denominators whose quotient is perfectly
+    // representable -- the same exposure as the unscaled hypot.  Past the
+    // gate, use Smith's algorithm (1962), which divides through by the
+    // larger component first so no intermediate exceeds the operands.
+    // Inside the gate the original expression is kept bit-for-bit: Smith
+    // costs two divides instead of one reciprocal and is slightly less
+    // accurate, and there is nothing to win where the direct form works.
+    {
+        float mre = detail::fabs(b.re.f0);
+        float mim = detail::fabs(b.im.f0);
+        float mb  = (mre > mim) ? mre : mim;
+        // KI-8 REOPENED: low edge widened from 1.0e-18f to the derived
+        // word-underflow limit kQFSqLo -- the denominator's square shed low
+        // words well above it, not just below 1.0e-18f.  Smith's algorithm forms
+        // no square at all, so it is correct across the whole widened band.
+        if (!(mb <= detail::kQFSqHi && mb >= detail::kQFSqLo)) {
+            if (mre >= mim) return QuadFloatComplex::div_smith_re(a, b);
+            else            return QuadFloatComplex::div_smith_im(a, b);
+        }
+    }
+    // KI-41.  THE NUMERATOR PRODUCT CAN GO SUBNORMAL, INDEPENDENTLY OF
+    // ANYTHING THE TEST ABOVE SEES.
+    //
+    // The band test asks whether the DENOMINATOR's square is formable. The
+    // direct form also builds the numerator products a*b, and an expansion
+    // of 4 words spaces them 2^-24 apart, so the lowest word of a*b sits at
+    //
+    //     |a| * |b| * 2^-72
+    //
+    // Below FLT_MIN that word is subnormal and holds a couple of bits
+    // instead of 24, so the product quietly loses the bottom of the
+    // expansion. MORE WORDS IS WORSE HERE: at grid point 1526 QF scored
+    // 2.07e6 ulps while TF -- one word FEWER, its lowest word only 2^-48
+    // down -- scored 0.0275, on identical operands. A |b|-only test cannot
+    // express that, since |b| is the same for every backend.
+    //
+    // THE FIX IS SCALING, NOT A DIFFERENT ALGORITHM. a/b is invariant under
+    // scaling BOTH operands by the same power of two, and a power-of-two
+    // scale of an expansion is exact -- every word's exponent shifts and no
+    // bit moves. So lift the operands until the product's low word is
+    // normal again, run the unchanged direct path, and shift the result
+    // back.
+    //
+    // Smith's algorithm was tried first and rejected on measurement: it
+    // fixes the defects but is intrinsically slightly less accurate, and it
+    // cost 13 regressions elsewhere in complex div (QF point 746
+    // 452 -> 1.08e4 ulps). Scaling fixes the same points AND leaves those
+    // 13 alone or better -- point 746 unchanged at 452, point 1538
+    // 5.48 -> 2.44.
+    //
+    //   pt1526   direct 2.07e6   smith 0.227     scaled 1.009
+    //   pt765    direct 9.26e20  smith 9.32e12   scaled 2.21e4
+    //   pt746    direct 452      smith 1.08e4    scaled 452
+    {
+        const float ma = detail::fabs(re.f0) > detail::fabs(im.f0)
+                         ? detail::fabs(re.f0) : detail::fabs(im.f0);
+        const float mbb = detail::fabs(b.re.f0) > detail::fabs(b.im.f0)
+                          ? detail::fabs(b.re.f0) : detail::fabs(b.im.f0);
+        // 1.17549435e-38f is FLT_MIN, spelled out rather than <cfloat> to
+        // keep the header freestanding (qf_math.hpp:1157 does the same).
+        // The 4x margin keeps the lifted word clear of the boundary itself.
+        if (ma != 0.0f && mbb != 0.0f &&
+            (ma * mbb) * 0x1p-72f < 1.17549435e-38f * 4.0f) {
+            return detail::qf_div_scaled_fast(a, b, ma, mbb);
+        }
+    }
+    return detail::qf_div_direct_fast(a, b);
+}
+} // namespace detail
+
 struct QuadFloatComplexFast {
     QuadFloatFast re;
     QuadFloatFast im;
@@ -128,7 +438,7 @@ struct QuadFloatComplexFast {
     XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator+(QuadFloatComplexFast b) const { return QuadFloatComplexFast(add(re, b.re), add(im, b.im)); }
     XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator-(QuadFloatComplexFast b) const { return QuadFloatComplexFast(subtract(re, b.re), subtract(im, b.im)); }
     XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator*(QuadFloatComplexFast b) const { return to_fast(to_strict(*this) * to_strict(b)); }
-    XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator/(QuadFloatComplexFast b) const { return to_fast(to_strict(*this) / to_strict(b)); }
+    XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator/(QuadFloatComplexFast b) const { return to_fast(detail::qf_cdiv_fast_impl(to_strict(*this), to_strict(b))); }
     XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator-() const { return QuadFloatComplexFast(negate(re), negate(im)); }
 
     XPMATH_INLINE_FUNCTION QuadFloatComplexFast& operator+=(QuadFloatComplexFast b) { *this = *this + b; return *this; }
@@ -583,7 +893,7 @@ XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator-(QuadFloatFast r, QuadFloat
 XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator*(QuadFloatComplexFast z, QuadFloatFast r) { return to_fast(to_strict(z) * to_strict(r)); }
 XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator*(QuadFloatFast r, QuadFloatComplexFast z) { return to_fast(to_strict(r) * to_strict(z)); }
 XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator/(QuadFloatComplexFast z, QuadFloatFast r) { return to_fast(to_strict(z) / to_strict(r)); }
-XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator/(QuadFloatFast r, QuadFloatComplexFast z) { return to_fast(to_strict(r) / to_strict(z)); }
+XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator/(QuadFloatFast r, QuadFloatComplexFast z) { return to_fast(detail::qf_cdiv_fast_impl(QuadFloatComplex(to_strict(r)), to_strict(z))); }
 XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator+(QuadFloatComplexFast z, float b) { return to_fast(to_strict(z) + b); }
 XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator+(float b, QuadFloatComplexFast z) { return to_fast(b + to_strict(z)); }
 XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator-(QuadFloatComplexFast z, float b) { return to_fast(to_strict(z) - b); }
@@ -591,7 +901,7 @@ XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator-(float b, QuadFloatComplexF
 XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator*(QuadFloatComplexFast z, float b) { return to_fast(to_strict(z) * b); }
 XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator*(float b, QuadFloatComplexFast z) { return to_fast(b * to_strict(z)); }
 XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator/(QuadFloatComplexFast z, float b) { return to_fast(to_strict(z) / b); }
-XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator/(float b, QuadFloatComplexFast z) { return to_fast(b / to_strict(z)); }
+XPMATH_INLINE_FUNCTION QuadFloatComplexFast operator/(float b, QuadFloatComplexFast z) { return to_fast(detail::qf_cdiv_fast_impl(QuadFloatComplex(QuadFloat(b)), to_strict(z))); }
 XPMATH_INLINE_FUNCTION QuadFloatFast abs(QuadFloatComplexFast z) { return to_fast(abs(to_strict(z))); }
 XPMATH_INLINE_FUNCTION QuadFloatFast norm(QuadFloatComplexFast z) { return to_fast(norm(to_strict(z))); }
 XPMATH_INLINE_FUNCTION QuadFloatFast arg(QuadFloatComplexFast z) { return to_fast(arg(to_strict(z))); }
