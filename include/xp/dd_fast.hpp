@@ -85,6 +85,76 @@ struct alignas(16) DoubleDoubleFast {
     explicit XPMATH_INLINE_FUNCTION operator DoubleDouble() const { return DoubleDouble(hi, lo); }
 };
 
+// P3.5[dd] fast complex divide (variant K).  dd_cross_fast is a*b - c*d for
+// the DIRECT branch: Kahan-style FMA determinant: exact leading products, exact leading difference, plain FMA low terms,
+// in place of the strict expansion.  Same non-finite guard as strict
+// (KI-19/27/28).  dd_cdiv_fast_impl is the strict operator/ body, copied
+// unchanged except for the cross call; only the direct branch differs.
+namespace detail {
+XPMATH_INLINE_FUNCTION DoubleDouble dd_cross_fast(DoubleDouble a, DoubleDouble b,
+                                              DoubleDouble c, DoubleDouble d) {
+    const double ga = a.hi * b.hi, gc = c.hi * d.hi;
+    if (!detail::isfinite(ga) || !detail::isfinite(gc))
+        return subtract(multiply(a, b), multiply(c, d));   // KI-19/27/28 path
+    const DoubleDouble p = two_prod(a.hi, b.hi);
+    const DoubleDouble q = two_prod(c.hi, d.hi);
+    double es;
+    const double s = detail::eft_two_sum(p.hi, -q.hi, es);
+    const double ta = detail::eft_fma(a.hi, b.lo, detail::eft_fma(a.lo, b.hi, detail::eft_mul(a.lo, b.lo)));
+    const double tc = detail::eft_fma(c.hi, d.lo, detail::eft_fma(c.lo, d.hi, detail::eft_mul(c.lo, d.lo)));
+    const double lo = detail::eft_add(detail::eft_add(es, detail::eft_sub(p.lo, q.lo)), detail::eft_sub(ta, tc));
+    const double hi = detail::eft_add(s, lo);
+    return DoubleDouble(hi, detail::eft_sub(lo, detail::eft_sub(hi, s)));
+}
+
+XPMATH_INLINE_FUNCTION DoubleDoubleComplex dd_cdiv_fast_impl(DoubleDoubleComplex a, DoubleDoubleComplex b) {
+    const DoubleDouble& re = a.re;
+    const DoubleDouble& im = a.im;
+    if (b.re.hi == 0.0 && b.im.hi == 0.0) {
+        XPMATH_PRINTF("DDCOMPLEX: division by zero\n");
+        return DoubleDoubleComplex();
+    }
+    // (a+bi)/(c+di) = [(ac+bd) + (bc-ad)i] / (c²+d²)
+    // KI-8.  The |denominator|^2 formulation squares b's components, so it
+    // overflows and underflows for denominators whose quotient is perfectly
+    // representable -- the same exposure as the unscaled hypot.  Past the
+    // gate, use Smith's algorithm (1962), which divides through by the
+    // larger component first so no intermediate exceeds the operands.
+    // Inside the gate the original expression is kept bit-for-bit: Smith
+    // costs two divides instead of one reciprocal and is slightly less
+    // accurate, and there is nothing to win where the direct form works.
+    {
+        double mre = detail::fabs(b.re.hi);
+        double mim = detail::fabs(b.im.hi);
+        double mb  = (mre > mim) ? mre : mim;
+        // KI-8 REOPENED: low edge widened from 1.0e-150 to the derived
+        // word-underflow limit kDDSqLo -- the denominator's square shed low
+        // words well above it, not just below 1.0e-150.  Smith's algorithm forms
+        // no square at all, so it is correct across the whole widened band.
+        if (!(mb <= detail::kDDSqHi && mb >= detail::kDDSqLo)) {
+            if (mre >= mim) {
+                DoubleDouble rr = divide(b.im, b.re);
+                DoubleDouble dd = add(b.re, multiply(b.im, rr));
+                return DoubleDoubleComplex(divide(add(re, multiply(im, rr)), dd),
+                           divide(subtract(im, multiply(re, rr)), dd));
+            } else {
+                DoubleDouble rr = divide(b.re, b.im);
+                DoubleDouble dd = add(multiply(b.re, rr), b.im);
+                return DoubleDoubleComplex(divide(add(multiply(re, rr), im), dd),
+                           divide(subtract(multiply(im, rr), re), dd));
+            }
+        }
+    }
+    DoubleDouble denom = add(multiply(b.re, b.re), multiply(b.im, b.im));
+    DoubleDouble inv   = divide(DoubleDouble(1.0), denom);
+    // KI-36: both numerators are 2x2 determinants and both can cancel, so
+    // both go through the compensated form.  ac+bd is a*b - (-c)*d.
+    return DoubleDoubleComplex(
+        multiply(detail::dd_cross_fast(re, b.re, negate(im), b.im), inv),
+        multiply(detail::dd_cross_fast(im, b.re, re, b.im), inv));
+}
+} // namespace detail
+
 struct DoubleDoubleComplexFast {
     DoubleDoubleFast re;
     DoubleDoubleFast im;
@@ -105,7 +175,7 @@ struct DoubleDoubleComplexFast {
     XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator+(DoubleDoubleComplexFast b) const { return DoubleDoubleComplexFast(add(re, b.re), add(im, b.im)); }
     XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator-(DoubleDoubleComplexFast b) const { return DoubleDoubleComplexFast(subtract(re, b.re), subtract(im, b.im)); }
     XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator*(DoubleDoubleComplexFast b) const { return to_fast(to_strict(*this) * to_strict(b)); }
-    XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator/(DoubleDoubleComplexFast b) const { return to_fast(to_strict(*this) / to_strict(b)); }
+    XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator/(DoubleDoubleComplexFast b) const { return to_fast(detail::dd_cdiv_fast_impl(to_strict(*this), to_strict(b))); }
     XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator-() const { return DoubleDoubleComplexFast(negate(re), negate(im)); }
 
     XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast& operator+=(DoubleDoubleComplexFast b) { *this = *this + b; return *this; }
@@ -451,7 +521,7 @@ XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator-(DoubleDoubleFast r, Dou
 XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator*(DoubleDoubleComplexFast z, DoubleDoubleFast r) { return to_fast(to_strict(z) * to_strict(r)); }
 XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator*(DoubleDoubleFast r, DoubleDoubleComplexFast z) { return to_fast(to_strict(r) * to_strict(z)); }
 XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator/(DoubleDoubleComplexFast z, DoubleDoubleFast r) { return to_fast(to_strict(z) / to_strict(r)); }
-XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator/(DoubleDoubleFast r, DoubleDoubleComplexFast z) { return to_fast(to_strict(r) / to_strict(z)); }
+XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator/(DoubleDoubleFast r, DoubleDoubleComplexFast z) { return to_fast(detail::dd_cdiv_fast_impl(DoubleDoubleComplex(to_strict(r)), to_strict(z))); }
 XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator+(DoubleDoubleComplexFast z, double b) { return to_fast(to_strict(z) + b); }
 XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator+(double b, DoubleDoubleComplexFast z) { return to_fast(b + to_strict(z)); }
 XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator-(DoubleDoubleComplexFast z, double b) { return to_fast(to_strict(z) - b); }
@@ -459,7 +529,7 @@ XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator-(double b, DoubleDoubleC
 XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator*(DoubleDoubleComplexFast z, double b) { return to_fast(to_strict(z) * b); }
 XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator*(double b, DoubleDoubleComplexFast z) { return to_fast(b * to_strict(z)); }
 XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator/(DoubleDoubleComplexFast z, double b) { return to_fast(to_strict(z) / b); }
-XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator/(double b, DoubleDoubleComplexFast z) { return to_fast(b / to_strict(z)); }
+XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast operator/(double b, DoubleDoubleComplexFast z) { return to_fast(detail::dd_cdiv_fast_impl(DoubleDoubleComplex(DoubleDouble(b)), to_strict(z))); }
 XPMATH_INLINE_FUNCTION DoubleDoubleFast abs(DoubleDoubleComplexFast z) { return to_fast(abs(to_strict(z))); }
 XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast conj(DoubleDoubleComplexFast z) { return to_fast(conj(to_strict(z))); }
 XPMATH_INLINE_FUNCTION DoubleDoubleComplexFast sqrt(DoubleDoubleComplexFast z) { return to_fast(sqrt(to_strict(z))); }
