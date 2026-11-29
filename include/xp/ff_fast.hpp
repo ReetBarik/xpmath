@@ -86,6 +86,136 @@ struct alignas(8) FloatFloatFast {
     explicit XPMATH_INLINE_FUNCTION operator FloatFloat() const { return FloatFloat(hi, lo); }
 };
 
+// P3.5[ff] fast complex divide (variant K).  ff_cross_fast is a*b - c*d for
+// the DIRECT branch: Kahan-style FMA determinant: exact leading products, exact leading difference, plain FMA low terms,
+// in place of the strict expansion.  Same non-finite guard as strict
+// (KI-19/27/28).  ff_cdiv_fast_impl is the strict operator/ body, copied
+// unchanged except for the cross call; only the direct branch differs.
+namespace detail {
+XPMATH_NOINLINE_FUNCTION FloatFloat ff_cross_fast(FloatFloat a, FloatFloat b,
+                                              FloatFloat c, FloatFloat d) {
+    const float ga = a.hi * b.hi, gc = c.hi * d.hi;
+    if (!detail::isfinite(ga) || !detail::isfinite(gc))
+        return subtract(multiply(a, b), multiply(c, d));   // KI-19/27/28 path
+    const FloatFloat p = two_prod(a.hi, b.hi);
+    const FloatFloat q = two_prod(c.hi, d.hi);
+    float es;
+    const float s = detail::eft_two_sum(p.hi, -q.hi, es);
+    const float ta = detail::eft_fma(a.hi, b.lo, detail::eft_fma(a.lo, b.hi, detail::eft_mul(a.lo, b.lo)));
+    const float tc = detail::eft_fma(c.hi, d.lo, detail::eft_fma(c.lo, d.hi, detail::eft_mul(c.lo, d.lo)));
+    const float lo = detail::eft_add(detail::eft_add(es, detail::eft_sub(p.lo, q.lo)), detail::eft_sub(ta, tc));
+    const float hi = detail::eft_add(s, lo);
+    return FloatFloat(hi, detail::eft_sub(lo, detail::eft_sub(hi, s)));
+}
+
+XPMATH_INLINE_FUNCTION FloatFloatComplex ff_cdiv_fast_impl(FloatFloatComplex a, FloatFloatComplex b) {
+    const FloatFloat& re = a.re;
+    const FloatFloat& im = a.im;
+    if (b.re.hi == 0.0f && b.im.hi == 0.0f) {
+        XPMATH_PRINTF("FFCOMPLEX: division by zero\n");
+        return FloatFloatComplex();
+    }
+    // KI-8.  The |denominator|^2 formulation squares b's components, so it
+    // overflows and underflows for denominators whose quotient is perfectly
+    // representable -- the same exposure as the unscaled hypot.  Past the
+    // gate, use Smith's algorithm (1962), which divides through by the
+    // larger component first so no intermediate exceeds the operands.
+    // Inside the gate the original expression is kept bit-for-bit: Smith
+    // costs two divides instead of one reciprocal and is slightly less
+    // accurate, and there is nothing to win where the direct form works.
+    {
+        float mre = detail::fabs(b.re.hi);
+        float mim = detail::fabs(b.im.hi);
+        float mb  = (mre > mim) ? mre : mim;
+        // KI-8 REOPENED: low edge widened from 1e-18f to the derived
+        // word-underflow limit kFFSqLo -- the denominator's square shed low
+        // words all the way up to 4.4e-16, not just below 1e-18f.  Smith's
+        // algorithm forms no square at all, so it is correct across the
+        // whole widened band.
+        if (!(mb <= detail::kFFSqHi && mb >= detail::kFFSqLo)) {
+            if (mre >= mim) {
+                FloatFloat rr = divide(b.im, b.re);
+                FloatFloat dd = add(b.re, multiply(b.im, rr));
+                return FloatFloatComplex(divide(add(re, multiply(im, rr)), dd),
+                           divide(subtract(im, multiply(re, rr)), dd));
+            } else {
+                FloatFloat rr = divide(b.re, b.im);
+                FloatFloat dd = add(multiply(b.re, rr), b.im);
+                return FloatFloatComplex(divide(add(multiply(re, rr), im), dd),
+                           divide(subtract(multiply(im, rr), re), dd));
+            }
+        }
+    }
+    // KI-41.  THE NUMERATOR PRODUCT CAN GO SUBNORMAL, INDEPENDENTLY OF
+    // ANYTHING THE TEST ABOVE SEES.
+    //
+    // The band test asks whether the DENOMINATOR's square is formable. The
+    // direct form also builds the numerator products a*b, and an expansion
+    // of 2 words spaces them 2^-24 apart, so the lowest word of a*b sits at
+    //
+    //     |a| * |b| * 2^-24
+    //
+    // Below FLT_MIN that word is subnormal and holds a couple of bits
+    // instead of 24, so the product quietly loses the bottom of the
+    // expansion. MORE WORDS IS WORSE HERE: at grid point 1526 QF scored
+    // 2.07e6 ulps while TF -- one word FEWER, its lowest word only 2^-48
+    // down -- scored 0.0275, on identical operands. A |b|-only test cannot
+    // express that, since |b| is the same for every backend.
+    //
+    // THE FIX IS SCALING, NOT A DIFFERENT ALGORITHM. a/b is invariant under
+    // scaling BOTH operands by the same power of two, and a power-of-two
+    // scale of an expansion is exact -- every word's exponent shifts and no
+    // bit moves. So lift the operands until the product's low word is
+    // normal again, run the unchanged direct path, and shift the result
+    // back.
+    //
+    // Smith's algorithm was tried first and rejected on measurement: it
+    // fixes the defects but is intrinsically slightly less accurate, and it
+    // cost 13 regressions elsewhere in complex div (QF point 746
+    // 452 -> 1.08e4 ulps). Scaling fixes the same points AND leaves those
+    // 13 alone or better -- point 746 unchanged at 452, point 1538
+    // 5.48 -> 2.44.
+    //
+    //   pt1526   direct 2.07e6   smith 0.227     scaled 1.009
+    //   pt765    direct 9.26e20  smith 9.32e12   scaled 2.21e4
+    //   pt746    direct 452      smith 1.08e4    scaled 452
+    {
+        const float ma = detail::fabs(re.hi) > detail::fabs(im.hi)
+                         ? detail::fabs(re.hi) : detail::fabs(im.hi);
+        const float mbb = detail::fabs(b.re.hi) > detail::fabs(b.im.hi)
+                          ? detail::fabs(b.re.hi) : detail::fabs(b.im.hi);
+        // 1.17549435e-38f is FLT_MIN, spelled out rather than <cfloat> to
+        // keep the header freestanding (qf_math.hpp:1157 does the same).
+        // The 4x margin keeps the lifted word clear of the boundary itself.
+        if (ma != 0.0f && mbb != 0.0f &&
+            (ma * mbb) * 0x1p-24f < 1.17549435e-38f * 4.0f) {
+            float sa = 1.0f, sb = 1.0f, pa = ma, pb = mbb;
+            // Lift whichever operand is smaller, so neither overflows.
+            for (int k = 0; k < 8; ++k) {
+                if ((pa * pb) * 0x1p-24f >= 1.17549435e-38f * 4.0f) break;
+                if (pa < pb) { sa *= 0x1p24f; pa *= 0x1p24f; }
+                else         { sb *= 0x1p24f; pb *= 0x1p24f; }
+            }
+            const FloatFloat ar2 = detail::ff_pow2_scale(re, sa), ai2 = detail::ff_pow2_scale(im, sa);
+            const FloatFloat br2 = detail::ff_pow2_scale(b.re, sb), bi2 = detail::ff_pow2_scale(b.im, sb);
+            const FloatFloat den2 = add(multiply(br2, br2), multiply(bi2, bi2));
+            const FloatFloat inv2 = divide(FloatFloat(1.0f), den2);
+            const FloatFloat q_re = multiply(detail::ff_cross_fast(ar2, br2, negate(ai2), bi2), inv2);
+            const FloatFloat q_im = multiply(detail::ff_cross_fast(ai2, br2, ar2, bi2), inv2);
+            // result carries the factor sa/sb; undo it exactly.
+            const float un = sb / sa;
+            return FloatFloatComplex(detail::ff_pow2_scale(q_re, un), detail::ff_pow2_scale(q_im, un));
+        }
+    }
+    FloatFloat denom = add(multiply(b.re, b.re), multiply(b.im, b.im));
+    FloatFloat inv   = divide(FloatFloat(1.0f), denom);
+    // KI-36: both numerators are 2x2 determinants and both can cancel.
+    return FloatFloatComplex(
+        multiply(detail::ff_cross_fast(re, b.re, negate(im), b.im), inv),
+        multiply(detail::ff_cross_fast(im, b.re, re, b.im), inv));
+}
+} // namespace detail
+
 struct FloatFloatComplexFast {
     FloatFloatFast re;
     FloatFloatFast im;
@@ -106,7 +236,7 @@ struct FloatFloatComplexFast {
     XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator+(FloatFloatComplexFast b) const { return FloatFloatComplexFast(add(re, b.re), add(im, b.im)); }
     XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator-(FloatFloatComplexFast b) const { return FloatFloatComplexFast(subtract(re, b.re), subtract(im, b.im)); }
     XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator*(FloatFloatComplexFast b) const { return to_fast(to_strict(*this) * to_strict(b)); }
-    XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator/(FloatFloatComplexFast b) const { return to_fast(to_strict(*this) / to_strict(b)); }
+    XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator/(FloatFloatComplexFast b) const { return to_fast(detail::ff_cdiv_fast_impl(to_strict(*this), to_strict(b))); }
     XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator-() const { return FloatFloatComplexFast(negate(re), negate(im)); }
 
     XPMATH_INLINE_FUNCTION FloatFloatComplexFast& operator+=(FloatFloatComplexFast b) { *this = *this + b; return *this; }
@@ -452,7 +582,7 @@ XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator-(FloatFloatFast r, FloatFl
 XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator*(FloatFloatComplexFast z, FloatFloatFast r) { return to_fast(to_strict(z) * to_strict(r)); }
 XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator*(FloatFloatFast r, FloatFloatComplexFast z) { return to_fast(to_strict(r) * to_strict(z)); }
 XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator/(FloatFloatComplexFast z, FloatFloatFast r) { return to_fast(to_strict(z) / to_strict(r)); }
-XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator/(FloatFloatFast r, FloatFloatComplexFast z) { return to_fast(to_strict(r) / to_strict(z)); }
+XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator/(FloatFloatFast r, FloatFloatComplexFast z) { return to_fast(detail::ff_cdiv_fast_impl(FloatFloatComplex(to_strict(r)), to_strict(z))); }
 XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator+(FloatFloatComplexFast z, float b) { return to_fast(to_strict(z) + b); }
 XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator+(float b, FloatFloatComplexFast z) { return to_fast(b + to_strict(z)); }
 XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator-(FloatFloatComplexFast z, float b) { return to_fast(to_strict(z) - b); }
@@ -460,7 +590,7 @@ XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator-(float b, FloatFloatComple
 XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator*(FloatFloatComplexFast z, float b) { return to_fast(to_strict(z) * b); }
 XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator*(float b, FloatFloatComplexFast z) { return to_fast(b * to_strict(z)); }
 XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator/(FloatFloatComplexFast z, float b) { return to_fast(to_strict(z) / b); }
-XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator/(float b, FloatFloatComplexFast z) { return to_fast(b / to_strict(z)); }
+XPMATH_INLINE_FUNCTION FloatFloatComplexFast operator/(float b, FloatFloatComplexFast z) { return to_fast(detail::ff_cdiv_fast_impl(FloatFloatComplex(FloatFloat(b)), to_strict(z))); }
 XPMATH_INLINE_FUNCTION FloatFloatFast abs(FloatFloatComplexFast z) { return to_fast(abs(to_strict(z))); }
 XPMATH_INLINE_FUNCTION FloatFloatComplexFast conj(FloatFloatComplexFast z) { return to_fast(conj(to_strict(z))); }
 XPMATH_INLINE_FUNCTION FloatFloatComplexFast sqrt(FloatFloatComplexFast z) { return to_fast(sqrt(to_strict(z))); }
