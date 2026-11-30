@@ -673,8 +673,49 @@ XPMATH_NOINLINE_FUNCTION QuadFloat qf_tanh_fast_impl(QuadFloat a) {
     return neg ? negate(r) : r;
 }
 }  // namespace detail
-XPMATH_INLINE_FUNCTION QuadFloatFast log(QuadFloatFast a) { return to_fast(log(to_strict(a))); }
-XPMATH_INLINE_FUNCTION QuadFloatFast pow(QuadFloatFast a, QuadFloatFast b) { return to_fast(pow(to_strict(a), to_strict(b))); }
+// P3.6 (row K): fast log is strict log with the first two Newton-step exp
+// calls replaced by detail::qf_exp_fast_impl (same guards, same seed,
+// same branch split); the last step keeps strict exp. log2 and log10
+// are built on it. fast pow is strict pow with the final exp replaced by
+// the fast exp; its log stays strict (a different last bit of log is
+// multiplied by |b log a|, which fails the fast rule on large results).
+// log1p, asinh, acosh, atanh and complex log stay on strict log.
+namespace detail {
+XPMATH_NOINLINE_FUNCTION QuadFloat qf_log_fast_impl(QuadFloat a) {
+    if (detail::isinf(a.f0)) return a;
+    if (a.f0 <= 0.0f) {
+        XPMATH_PRINTF("QFLOG: non-positive argument\n");
+        return QuadFloat(0.0f);
+    }
+    if (a.f0 == 1.0f && a.f1 == 0.0f && a.f2 == 0.0f && a.f3 == 0.0f)
+        return QuadFloat(0.0f);
+    QuadFloat x = QuadFloat(detail::log(a.f0));
+    for (int k = 0; k < 3; ++k) {
+        // Steps 0 and 1 use the fast exp; the last step keeps strict exp,
+        // so the fast exp's error does not reach the result.
+        const bool last = (k == 2);
+        if (x.f0 > 37.4f || x.f0 < -88.722839f) {
+            QuadFloat e = last ? exp(x) : qf_exp_fast_impl(x);
+            x = add(x, divide(subtract(a, e), e));
+        } else {
+            QuadFloat ng = negate(x);
+            QuadFloat e = last ? exp(ng) : qf_exp_fast_impl(ng);
+            x = subtract(add(x, multiply(a, e)), QuadFloat(1.0f));
+        }
+    }
+    return x;
+}
+XPMATH_INLINE_FUNCTION QuadFloat qf_pow_fast_impl(QuadFloat a, QuadFloat b) {
+    if (a.f0 <= 0.0f) {
+        if (a.f0 == 0.0f && b.f0 > 0.0f) return QuadFloat(0.0f);
+        XPMATH_PRINTF("QFPOW: non-positive base\n");
+        return QuadFloat(0.0f);
+    }
+    return qf_exp_fast_impl(multiply(log(a), b));   // strict log: pow multiplies its error by |b log a|
+}
+}  // namespace detail
+XPMATH_INLINE_FUNCTION QuadFloatFast log(QuadFloatFast a) { return to_fast(detail::qf_log_fast_impl(to_strict(a))); }
+XPMATH_INLINE_FUNCTION QuadFloatFast pow(QuadFloatFast a, QuadFloatFast b) { return to_fast(detail::qf_pow_fast_impl(to_strict(a), to_strict(b))); }
 namespace detail {
 // P3.3[qf] fast sincos. Rare inputs (|a| >= 800, NaN/inf, huge
 // cancellation after the cheap reduction) go to the strict sincos
@@ -772,8 +813,8 @@ XPMATH_INLINE_FUNCTION QuadFloatFast QuadFloatFast_euler_gamma() { return to_fas
 XPMATH_INLINE_FUNCTION QuadFloatFast ieee_add(QuadFloatFast a, QuadFloatFast b) { return to_fast(ieee_add(to_strict(a), to_strict(b))); }
 XPMATH_INLINE_FUNCTION QuadFloatFast sloppy_add(QuadFloatFast a, QuadFloatFast b) { return to_fast(sloppy_add(to_strict(a), to_strict(b))); }
 XPMATH_INLINE_FUNCTION QuadFloatFast divide_accurate(QuadFloatFast a, QuadFloatFast b) { return to_fast(divide_accurate(to_strict(a), to_strict(b))); }
-XPMATH_INLINE_FUNCTION QuadFloatFast log10(QuadFloatFast a) { return to_fast(log10(to_strict(a))); }
-XPMATH_INLINE_FUNCTION QuadFloatFast log2(QuadFloatFast a) { return to_fast(log2(to_strict(a))); }
+XPMATH_INLINE_FUNCTION QuadFloatFast log10(QuadFloatFast a) { return to_fast(divide(detail::qf_log_fast_impl(to_strict(a)), QuadFloat_log10())); }
+XPMATH_INLINE_FUNCTION QuadFloatFast log2(QuadFloatFast a) { return to_fast(divide(detail::qf_log_fast_impl(to_strict(a)), QuadFloat_log2())); }
 XPMATH_INLINE_FUNCTION QuadFloatFast log1p(QuadFloatFast a) { return to_fast(log1p(to_strict(a))); }
 XPMATH_INLINE_FUNCTION QuadFloatFast exp2(QuadFloatFast a) { return to_fast(detail::qf_exp2_fast_impl(to_strict(a))); }
 XPMATH_INLINE_FUNCTION QuadFloatFast exp10(QuadFloatFast a) { return to_fast(detail::qf_exp10_fast_impl(to_strict(a))); }
