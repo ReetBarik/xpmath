@@ -33,11 +33,11 @@ Reasons come from the plan and status notes in xpmath-kokkos
 | 8b5c338 | wip/F-b200-acos | candidate F1 for the B200 DD:c:acos fault (log1p renormalises log result); 67949b7 beneath it is a throwaway barrier experiment | the same idea landed as 0769d6d (C-b200: dd log1p renormalises log's result) |
 | 19b6d8f | wip/P3.0 | perf-vs-accuracy policy memo | brought onto staging as edb4c6f (docs/PERF_ACCURACY_POLICY.md) |
 
-## Good code that was never landed
+## Test infrastructure never landed (no library code)
 
 | tip | former branch | what it is | status |
 |---|---|---|---|
-| 18da0d4 | wip/P0.5c | GB300 as an accuracy gate (sweep_device_gate_gb300) | not fast-forwarded: the P0.5c section did not say to move gpu-perf and ledger row 1 was open. Left to the user. No rejection reason recorded. |
+| 18da0d4 | wip/P0.5c | GB300 as an accuracy gate in xpmath CI: sweep_device_gate_gb300, a GB300 baseline, CI test counts, a GB300 column in DEVICE_PRECISION.md. Changes no header. | not landed: the P0.5c section did not say to move gpu-perf and ledger row 1 was open. Not a rejection. Its baseline predates Phase 3, so it must be re-scored on current main before use. Planned as task G1 after v0.4.0 (xpmath-kokkos docs/GPU_PERF_PLAN.md). |
 
 ## Not in this archive
 
