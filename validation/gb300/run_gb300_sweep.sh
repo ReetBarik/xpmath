@@ -14,8 +14,10 @@
 # runs on an x86 login node:
 #     <host-build>/host/tests/sweep_accuracy --ulp --score-results <raw> \
 #         --where gb300 --out <scored>
-# There is deliberately no committed gb300 baseline and no sweep_device_gate_gb300
-# ctest target; whether GB300 becomes a gate is the user's decision.
+# sweep_baseline_gb300.csv.gz and sweep_baseline_fast_gb300.csv.gz are committed
+# (scored from the raw limbs at b81e617) and ctest sweep_device_gate_gb300
+# re-scores the committed raw. The fast baseline has no ctest gate, like the
+# other arches; scripts/p3_tier_gate.py keeps gb300 report-only.
 #
 # Modules (scripts/xpm_build.sh ARCH_MODULES[gb300]): gcc/11.2.0 cmake/3.22.1
 # cuda/13.3.1.
@@ -38,8 +40,8 @@ RAW_OUT=${RAW_OUT:-$REPO_ROOT/validation/gb300/logs/sweep_gb300_raw.csv}
 
 # TIER=strict|fast|both (default strict). "both" runs the strict pass, then the
 # fast pass, and exits with the first nonzero exit. The fast pass builds
-# sweep_device_fast and writes RAW_OUT with a _fast suffix. GB300 has no
-# committed baseline and cannot score here, so the printed scoring command (run
+# sweep_device_fast and writes RAW_OUT with a _fast suffix. GB300
+# cannot score here (aarch64), so the printed scoring command (run
 # on the x86 login node) is score-only for both tiers.
 TIER=${TIER:-strict}
 case "$TIER" in

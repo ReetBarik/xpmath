@@ -224,7 +224,7 @@ jobs:
       - name: Assert the Kokkos-free suite is the expected size
         run: |
           set -euo pipefail
-          expected=72
+          expected=73
           actual=$(ctest --test-dir build-nokokkos -N | awk '/^Total Tests: /{print $3}')
           echo "registered without Kokkos: ${actual} (expected ${expected})"
           if [ "${actual}" != "${expected}" ]; then
@@ -245,12 +245,12 @@ jobs:
       #
       # NOTHING ELSE IN CI CHECKS THAT. The step above counts the union; a target
       # tagged BOTH sides, or a target that quietly stopped being registered in
-      # one, leaves the union at 72 and is invisible there. The configure-side
+      # one, leaves the union at 73 and is invisible there. The configure-side
       # assertion in tests/CMakeLists.txt catches an UNTAGGED test, not a
       # double-tagged one. This step is the missing half, and it costs two
       # configures and no build.
       #
-      # 49 + 24 = 73, and the union is 72. The one deliberate overlap is
+      # 50 + 24 = 74, and the union is 73. The one deliberate overlap is
       # build_provenance, which is registered in EVERY tree with a computed tag:
       # a `--only device` tree is what C7 and C8 configure on a compute node, and
       # that tree's logs are the artifacts whose provenance is hardest to
@@ -262,6 +262,7 @@ jobs:
       # P3.0b added five host targets (67 → 72 suite, 44 → 49 host):
       # sweep_absolute_gate_fast, sweep_monotone_gate_fast, tier_mix_compile_fail,
       # sweep_reference_frozen, p3_tier_gate_selftest.
+      # G1 added sweep_device_gate_gb300 (72 -> 73 suite, 49 -> 50 host).
       #
       # Kokkos is OFF here, which is why this lives in this lane: the partition
       # is a property of the two options, the runner has no Kokkos, and the
@@ -288,8 +289,8 @@ jobs:
             echo "::error::a tree registered ZERO tests (host=${h} device=${d} suite=${a})"
             exit 1
           fi
-          if [ "${h}" != "49" ] || [ "${d}" != "24" ] || [ "${a}" != "72" ]; then
-            echo "::error::expected host 49 / device 24 / suite 72, got ${h} / ${d} / ${a}"
+          if [ "${h}" != "50" ] || [ "${d}" != "24" ] || [ "${a}" != "73" ]; then
+            echo "::error::expected host 50 / device 24 / suite 73, got ${h} / ${d} / ${a}"
             exit 1
           fi
           overlap=$(comm -12 /tmp/host.names /tmp/device.names)
@@ -302,7 +303,7 @@ jobs:
             echo "::error::host union device is not the full suite -- a target is in neither tree."
             exit 1
           fi
-          echo "partition exact: 49 + 24 - 1 shared (build_provenance) = 72"
+          echo "partition exact: 50 + 24 - 1 shared (build_provenance) = 73"
 
       - name: ctest
         run: ctest --test-dir build-nokokkos -j4 --timeout 1800 --output-on-failure
@@ -611,7 +612,7 @@ jobs:
           # a100 gate and the shared device-gate selftest. The Kokkos-free lane
           # above now asserts this SAME number; see the comment there for why
           # the two converged and what a future divergence means.
-          expected=72
+          expected=73
           actual=$(ctest --test-dir build -N | awk '/^Total Tests: /{print $3}')
           echo "registered targets: ${actual} (expected ${expected})"
           if [ "${actual}" != "${expected}" ]; then
